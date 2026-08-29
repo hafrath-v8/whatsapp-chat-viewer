@@ -37,7 +37,7 @@ function parseLargeChat(content) {
         currentDate = normalizeDate(date);
         
         currentMessage = {
-          id: index,
+          id: Number(index), // ✅ Ensure number type
           date: currentDate,
           timestamp: formatTime(time, meridiem),
           sender: sender.trim(),
@@ -52,7 +52,7 @@ function parseLargeChat(content) {
           }
           
           currentMessage = {
-            id: index,
+            id: Number(index),
             date: currentDate || '',
             timestamp: '',
             sender: 'System',
@@ -64,7 +64,7 @@ function parseLargeChat(content) {
           currentMessage.content += '\n' + trimmedLine;
         } else {
           currentMessage = {
-            id: index,
+            id: Number(index),
             date: currentDate || '',
             timestamp: '',
             sender: 'System',
@@ -75,6 +75,7 @@ function parseLargeChat(content) {
       }
     }
     
+    // Report progress
     const progress = Math.round((endIndex / lines.length) * 100);
     self.postMessage({ progress });
   }
@@ -95,7 +96,9 @@ function parseLargeChat(content) {
       if (senderMap.has(senderLower)) {
         messages[i].isSentByMe = senderMap.get(senderLower);
       } else {
-        const isMe = yourNames.some(name => senderLower === name || senderLower.includes(name));
+        const isMe = yourNames.some(name => 
+          senderLower === name || senderLower.includes(name)
+        );
         senderMap.set(senderLower, isMe);
         messages[i].isSentByMe = isMe;
       }

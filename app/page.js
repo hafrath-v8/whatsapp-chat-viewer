@@ -72,18 +72,14 @@ export default function Home() {
   const [activeFeature, setActiveFeature] = useState(null);
   const [starredIds, setStarredIds] = useState([]);
   const [chatTheme, setChatTheme] = useState('default');
-  const [jumpToMessageId, setJumpToMessageId] = useState(null); // ✅ ADDED
+  const [jumpToMessageId, setJumpToMessageId] = useState(null);
   const fileInputRef = useRef(null);
-  const workerRef = useRef(null);
 
   const applyTheme = (themeId) => {
     const theme = THEMES.find(t => t.id === themeId);
     if (theme) {
       document.documentElement.style.setProperty('--chat-bg', theme.background);
       document.documentElement.style.setProperty('--chat-pattern', PATTERNS[theme.pattern] || 'none');
-      document.documentElement.style.setProperty('--chat-pattern-size', 'auto');
-      document.documentElement.style.setProperty('--chat-pattern-position', 'center');
-      document.documentElement.style.setProperty('--chat-pattern-repeat', 'repeat');
     }
   };
 
@@ -91,14 +87,11 @@ export default function Home() {
     document.documentElement.style.setProperty('--chat-bg', '#e5ddd5');
     document.documentElement.style.setProperty('--chat-pattern', `url("${imageUrl}")`);
     document.documentElement.style.setProperty('--chat-pattern-size', 'cover');
-    document.documentElement.style.setProperty('--chat-pattern-position', 'center');
-    document.documentElement.style.setProperty('--chat-pattern-repeat', 'no-repeat');
   };
 
   useEffect(() => {
     const savedTheme = localStorage.getItem('chatTheme');
     const savedCustomImage = localStorage.getItem('customChatWallpaper');
-    
     if (savedTheme === 'custom' && savedCustomImage) {
       setChatTheme('custom');
       applyCustomTheme(savedCustomImage);
@@ -111,63 +104,31 @@ export default function Home() {
   useEffect(() => {
     if (chatTheme === 'custom') {
       const savedImage = localStorage.getItem('customChatWallpaper');
-      if (savedImage) {
-        applyCustomTheme(savedImage);
-      }
+      if (savedImage) applyCustomTheme(savedImage);
     } else {
       applyTheme(chatTheme);
     }
     localStorage.setItem('chatTheme', chatTheme);
   }, [chatTheme]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.Worker) {
-      workerRef.current = new Worker(new URL('../utils/chatWorker.js', import.meta.url));
-      
-      workerRef.current.onmessage = async (e) => {
-        if (e.data.progress !== undefined) {
-          setLoadProgress(e.data.progress);
-        }
-        if (e.data.messages) {
-          const parsedMessages = e.data.messages;
-          setMessages(parsedMessages);
-          setFilteredMessages(parsedMessages);
-          setIsLoading(false);
-          setLoadProgress(100);
-          
-          try {
-            await saveChatToIndexedDB(parsedMessages, fileName);
-          } catch (error) {
-            console.error('Failed to save chat:', error);
-          }
-        }
-      };
-      
-      workerRef.current.onerror = (error) => {
-        console.error('Worker error:', error);
-        setIsLoading(false);
-      };
-    }
-    
-    return () => {
-      if (workerRef.current) {
-        workerRef.current.terminate();
-      }
-    };
-  }, [fileName]);
-
+  // Load saved data with ID normalization
   useEffect(() => {
     const loadSavedData = async () => {
       try {
         const savedChat = await loadChatFromIndexedDB();
         if (savedChat) {
-          setMessages(savedChat.messages);
-          setFilteredMessages(savedChat.messages);
+          const normalizedMessages = savedChat.messages.map((msg, index) => ({
+            ...msg,
+            id: Number(msg.id) || index
+          }));
+          setMessages(normalizedMessages);
+          setFilteredMessages(normalizedMessages);
           setFileName(savedChat.fileName);
         }
         
         const savedStarred = await loadStarredMessages();
-        setStarredIds(savedStarred);
+        const normalizedStarred = savedStarred.map(id => Number(id));
+        setStarredIds(normalizedStarred);
       } catch (error) {
         console.error('Error loading saved data:', error);
       } finally {
@@ -188,32 +149,18 @@ export default function Home() {
 
   const handleShortcut = (action) => {
     switch(action) {
-      case 'search':
-        handleSearch();
-        break;
-      case 'filter':
-        handleFilterToggle();
-        break;
-      case 'stats':
-        handleStatsToggle();
-        break;
-      case 'darkmode':
-        setDarkMode(prev => !prev);
-        break;
-      case 'export':
-        handleExport('txt');
-        break;
-      case 'starred':
-        handleStarredToggle();
-        break;
-      case 'summary':
-        handleSummaryToggle();
-        break;
-      default:
-        break;
+      case 'search': handleSearch(); break;
+      case 'filter': handleFilterToggle(); break;
+      case 'stats': handleStatsToggle(); break;
+      case 'darkmode': setDarkMode(prev => !prev); break;
+      case 'export': handleExport('txt'); break;
+      case 'starred': handleStarredToggle(); break;
+      case 'summary': handleSummaryToggle(); break;
+      default: break;
     }
   };
 
+  // ✅ SIMPLE FILE UPLOAD - Works everywhere
   const handleFileUpload = async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -226,23 +173,20 @@ export default function Home() {
     reader.onload = async (e) => {
       const content = e.target.result;
       
-      if (workerRef.current) {
-        workerRef.current.postMessage(content);
-      } else {
-        import('../utils/chatParser').then(async module => {
-          const parsedMessages = module.parseWhatsAppChat(content);
-          setMessages(parsedMessages);
-          setFilteredMessages(parsedMessages);
-          setIsLoading(false);
-          setLoadProgress(100);
-          
-          try {
-            await saveChatToIndexedDB(parsedMessages, file.name);
-          } catch (error) {
-            console.error('Failed to save chat:', error);
-          }
-        });
-      }
+      // Always use main thread parser
+      import('../utils/chatParser').then(async module => {
+        const parsedMessages = module.parseWhatsAppChat(content);
+        setMessages(parsedMessages);
+        setFilteredMessages(parsedMessages);
+        setIsLoading(false);
+        setLoadProgress(100);
+        
+        try {
+          await saveChatToIndexedDB(parsedMessages, file.name);
+        } catch (error) {
+          console.error('Failed to save chat:', error);
+        }
+      });
     };
     reader.readAsText(file);
   };
@@ -254,11 +198,7 @@ export default function Home() {
     const newMessage = {
       id: Date.now(),
       date: now.toLocaleDateString('en-GB'),
-      timestamp: now.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      }),
+      timestamp: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }),
       sender: 'You',
       content: text,
       isSentByMe: true,
@@ -279,48 +219,30 @@ export default function Home() {
   const handleFilter = (filterOptions) => {
     try {
       let filtered = [...messages];
-      
-      if (filterOptions.type === 'sent') {
-        filtered = filtered.filter(msg => msg && msg.isSentByMe);
-      } else if (filterOptions.type === 'received') {
-        filtered = filtered.filter(msg => msg && !msg.isSentByMe && !msg.isSystem);
-      } else if (filterOptions.type === 'system') {
-        filtered = filtered.filter(msg => msg && msg.isSystem);
-      }
-      
-      if (filterOptions.sender) {
-        filtered = filtered.filter(msg => msg && msg.sender === filterOptions.sender);
-      }
-      
+      if (filterOptions.type === 'sent') filtered = filtered.filter(msg => msg && msg.isSentByMe);
+      else if (filterOptions.type === 'received') filtered = filtered.filter(msg => msg && !msg.isSentByMe && !msg.isSystem);
+      else if (filterOptions.type === 'system') filtered = filtered.filter(msg => msg && msg.isSystem);
+      if (filterOptions.sender) filtered = filtered.filter(msg => msg && msg.sender === filterOptions.sender);
       setFilteredMessages(filtered);
     } catch (error) {
-      console.error('Filter error:', error);
       setFilteredMessages(messages);
     }
   };
 
   const handleExport = (format) => {
     if (messages.length === 0) return;
-    
-    if (format === 'txt') {
-      exportChatToFile(messages, fileName);
-    } else if (format === 'pdf') {
-      import('../utils/exportPDF').then(module => {
-        module.exportChatToPDF(messages, fileName);
-      });
-    } else if (format === 'html') {
-      exportChatAsHTML(messages, fileName);
-    }
+    if (format === 'txt') exportChatToFile(messages, fileName);
+    else if (format === 'pdf') import('../utils/exportPDF').then(m => m.exportChatToPDF(messages, fileName));
+    else if (format === 'html') exportChatAsHTML(messages, fileName);
   };
 
   const handleBack = async () => {
-    if (confirm('Close this chat? This will delete it from browser storage.')) {
+    if (confirm('Close this chat?')) {
       try {
         await deleteChatFromIndexedDB();
         setMessages([]);
         setFilteredMessages([]);
         setFileName('');
-        setLoadProgress(0);
         closeAllFeatures();
       } catch (error) {
         console.error('Error deleting chat:', error);
@@ -329,123 +251,77 @@ export default function Home() {
   };
 
   const handleToggleStar = async (messageId) => {
-    const updated = await toggleStarMessage(messageId, starredIds);
+    const numericId = Number(messageId);
+    const updated = await toggleStarMessage(numericId, starredIds);
     setStarredIds(updated);
   };
 
-  // ✅ FIXED: Jump to message
+  // ✅ WORKING JUMP
   const handleJumpToMessage = (messageId) => {
+    const numericId = Number(messageId);
     setShowStarred(false);
     setActiveFeature(null);
     setFilteredMessages(messages);
-    setJumpToMessageId(messageId);
-    
-    setTimeout(() => {
-      setJumpToMessageId(null);
-    }, 5000);
+    setJumpToMessageId(numericId);
+    setTimeout(() => setJumpToMessageId(null), 5000);
   };
 
   const handleSearch = () => {
-    if (activeFeature === 'search') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('search');
-      setShowSearch(true);
-      setShowFilter(false);
-      setShowStats(false);
-      setShowStarred(false);
-      setShowSummary(false);
-      setShowTheme(false);
+    if (activeFeature === 'search') closeAllFeatures();
+    else {
+      setActiveFeature('search'); setShowSearch(true); setShowFilter(false);
+      setShowStats(false); setShowStarred(false); setShowSummary(false); setShowTheme(false);
     }
   };
 
   const handleFilterToggle = () => {
-    if (activeFeature === 'filter') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('filter');
-      setShowFilter(true);
-      setShowSearch(false);
-      setShowStats(false);
-      setShowStarred(false);
-      setShowSummary(false);
-      setShowTheme(false);
+    if (activeFeature === 'filter') closeAllFeatures();
+    else {
+      setActiveFeature('filter'); setShowFilter(true); setShowSearch(false);
+      setShowStats(false); setShowStarred(false); setShowSummary(false); setShowTheme(false);
     }
   };
 
   const handleStatsToggle = () => {
-    if (activeFeature === 'stats') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('stats');
-      setShowStats(true);
-      setShowSearch(false);
-      setShowFilter(false);
-      setShowStarred(false);
-      setShowSummary(false);
-      setShowTheme(false);
+    if (activeFeature === 'stats') closeAllFeatures();
+    else {
+      setActiveFeature('stats'); setShowStats(true); setShowSearch(false);
+      setShowFilter(false); setShowStarred(false); setShowSummary(false); setShowTheme(false);
     }
   };
 
   const handleStarredToggle = () => {
-    if (activeFeature === 'starred') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('starred');
-      setShowStarred(true);
-      setShowSearch(false);
-      setShowFilter(false);
-      setShowStats(false);
-      setShowSummary(false);
-      setShowTheme(false);
+    if (activeFeature === 'starred') closeAllFeatures();
+    else {
+      setActiveFeature('starred'); setShowStarred(true); setShowSearch(false);
+      setShowFilter(false); setShowStats(false); setShowSummary(false); setShowTheme(false);
     }
   };
 
   const handleSummaryToggle = () => {
-    if (activeFeature === 'summary') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('summary');
-      setShowSummary(true);
-      setShowSearch(false);
-      setShowFilter(false);
-      setShowStats(false);
-      setShowStarred(false);
-      setShowTheme(false);
+    if (activeFeature === 'summary') closeAllFeatures();
+    else {
+      setActiveFeature('summary'); setShowSummary(true); setShowSearch(false);
+      setShowFilter(false); setShowStats(false); setShowStarred(false); setShowTheme(false);
     }
   };
 
   const handleThemeToggle = () => {
-    if (activeFeature === 'theme') {
-      closeAllFeatures();
-    } else {
-      setActiveFeature('theme');
-      setShowTheme(true);
-      setShowSearch(false);
-      setShowFilter(false);
-      setShowStats(false);
-      setShowStarred(false);
-      setShowSummary(false);
+    if (activeFeature === 'theme') closeAllFeatures();
+    else {
+      setActiveFeature('theme'); setShowTheme(true); setShowSearch(false);
+      setShowFilter(false); setShowStats(false); setShowStarred(false); setShowSummary(false);
     }
   };
 
   const closeAllFeatures = () => {
-    setActiveFeature(null);
-    setShowSearch(false);
-    setShowFilter(false);
-    setShowStats(false);
-    setShowStarred(false);
-    setShowSummary(false);
-    setShowTheme(false);
+    setActiveFeature(null); setShowSearch(false); setShowFilter(false);
+    setShowStats(false); setShowStarred(false); setShowSummary(false); setShowTheme(false);
   };
 
   const getUniqueSenders = () => {
     const senders = new Set();
-    messages.forEach(msg => {
-      if (!msg.isSystem && msg.sender) {
-        senders.add(msg.sender);
-      }
-    });
+    messages.forEach(msg => { if (!msg.isSystem && msg.sender) senders.add(msg.sender); });
     return Array.from(senders);
   };
 
@@ -477,35 +353,11 @@ export default function Home() {
             </div>
             <h1>WhatsApp Chat Viewer</h1>
             <p>Upload your WhatsApp chat export (.txt file)</p>
-            
-            <button 
-              className="upload-button"
-              onClick={() => fileInputRef.current.click()}
-              disabled={isLoading}
-            >
+            <button className="upload-button" onClick={() => fileInputRef.current.click()} disabled={isLoading}>
               Choose Chat File
             </button>
-            
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".txt"
-              onChange={handleFileUpload}
-              style={{ display: 'none' }}
-            />
-            
-            <p className="file-hint">
-              Your chat will be saved in this browser using IndexedDB
-            </p>
-            
-            <div className="shortcuts-hint">
-              <p>Keyboard Shortcuts:</p>
-              <span>Ctrl+K: Search</span>
-              <span>Ctrl+F: Filter</span>
-              <span>Ctrl+S: Stats</span>
-              <span>Ctrl+D: Dark Mode</span>
-              <span>Ctrl+E: Export</span>
-            </div>
+            <input ref={fileInputRef} type="file" accept=".txt" onChange={handleFileUpload} style={{ display: 'none' }} />
+            <p className="file-hint">Your chat will be saved in this browser using IndexedDB</p>
           </div>
         </div>
       ) : isLoading ? (
@@ -514,43 +366,25 @@ export default function Home() {
             <div className="loading-spinner"></div>
             <h1>Loading Chat</h1>
             <p>Processing your messages...</p>
-            <div className="progress-bar">
-              <div className="progress-fill" style={{ width: `${loadProgress}%` }}></div>
-            </div>
-            <p style={{ fontSize: '14px', color: '#25d366', fontWeight: 'bold' }}>
-              {loadProgress}%
-            </p>
+            <div className="progress-bar"><div className="progress-fill" style={{ width: `${loadProgress}%` }} /></div>
+            <p style={{ fontSize: '14px', color: '#25d366', fontWeight: 'bold' }}>{loadProgress}%</p>
           </div>
         </div>
       ) : (
         <div className="chat-app">
           {showSearch && activeFeature === 'search' && (
             <div className="feature-panel search-panel">
-              <SearchBar 
-                messages={messages}
-                onSearchResults={(results) => {
-                  if (results && results.length > 0) {
-                    const resultMessages = results.map(r => r.message);
-                    setFilteredMessages(resultMessages);
-                  } else {
-                    setFilteredMessages(messages);
-                  }
-                }}
-                onClose={closeAllFeatures}
-              />
+              <SearchBar messages={messages} onSearchResults={(results) => {
+                if (results && results.length > 0) setFilteredMessages(results.map(r => r.message));
+                else setFilteredMessages(messages);
+              }} onClose={closeAllFeatures} />
             </div>
           )}
-
           {showFilter && activeFeature === 'filter' && (
             <div className="feature-panel filter-panel">
-              <FilterBar 
-                onFilter={handleFilter}
-                senders={getUniqueSenders()}
-                onClose={closeAllFeatures}
-              />
+              <FilterBar onFilter={handleFilter} senders={getUniqueSenders()} onClose={closeAllFeatures} />
             </div>
           )}
-
           {showStats && activeFeature === 'stats' && (
             <div className="stats-overlay">
               <div className="stats-container">
@@ -558,75 +392,35 @@ export default function Home() {
               </div>
             </div>
           )}
-
           {showStarred && activeFeature === 'starred' && (
             <div className="stats-overlay">
               <div className="stats-container">
-                <StarredMessages 
-                  messages={messages}
-                  starredIds={starredIds}
-                  onClose={closeAllFeatures}
-                  onUnstar={handleToggleStar}
-                  onJumpToMessage={handleJumpToMessage}
-                />
+                <StarredMessages messages={messages} starredIds={starredIds} onClose={closeAllFeatures} onUnstar={handleToggleStar} onJumpToMessage={handleJumpToMessage} />
               </div>
             </div>
           )}
-
           {showSummary && activeFeature === 'summary' && (
             <div className="stats-overlay">
               <div className="stats-container">
-                <ChatSummary 
-                  messages={filteredMessages}
-                  onClose={closeAllFeatures}
-                />
+                <ChatSummary messages={filteredMessages} onClose={closeAllFeatures} />
               </div>
             </div>
           )}
-
           {showTheme && activeFeature === 'theme' && (
             <div className="stats-overlay">
               <div className="stats-container">
-                <ThemeSelector 
-                  currentTheme={chatTheme}
-                  onSelectTheme={(themeId, customImage) => {
-                    setChatTheme(themeId);
-                    if (themeId === 'custom' && customImage) {
-                      applyCustomTheme(customImage);
-                      localStorage.setItem('customChatWallpaper', customImage);
-                    } else {
-                      applyTheme(themeId);
-                    }
-                    localStorage.setItem('chatTheme', themeId);
-                  }}
-                  onClose={closeAllFeatures}
-                />
+                <ThemeSelector currentTheme={chatTheme} onSelectTheme={(themeId, customImage) => {
+                  setChatTheme(themeId);
+                  if (themeId === 'custom' && customImage) { applyCustomTheme(customImage); localStorage.setItem('customChatWallpaper', customImage); }
+                  else applyTheme(themeId);
+                  localStorage.setItem('chatTheme', themeId);
+                }} onClose={closeAllFeatures} />
               </div>
             </div>
           )}
 
-          <ChatHeader 
-            fileName={fileName} 
-            onBack={handleBack}
-            onExport={handleExport}
-            onSearch={handleSearch}
-            onFilter={handleFilterToggle}
-            onStats={handleStatsToggle}
-            onToggleDarkMode={() => setDarkMode(!darkMode)}
-            darkMode={darkMode}
-            activeFeature={activeFeature}
-            onCloseFeature={closeAllFeatures}
-            onStarredMessages={handleStarredToggle}
-            onChatSummary={handleSummaryToggle}
-            onTheme={handleThemeToggle}
-            starredCount={starredIds.length}
-          />
-          <ChatContainer 
-            messages={filteredMessages} 
-            starredIds={starredIds}
-            onToggleStar={handleToggleStar}
-            jumpToMessageId={jumpToMessageId} // ✅ ADDED
-          />
+          <ChatHeader fileName={fileName} onBack={handleBack} onExport={handleExport} onSearch={handleSearch} onFilter={handleFilterToggle} onStats={handleStatsToggle} onToggleDarkMode={() => setDarkMode(!darkMode)} darkMode={darkMode} activeFeature={activeFeature} onCloseFeature={closeAllFeatures} onStarredMessages={handleStarredToggle} onChatSummary={handleSummaryToggle} onTheme={handleThemeToggle} starredCount={starredIds.length} />
+          <ChatContainer messages={filteredMessages} starredIds={starredIds} onToggleStar={handleToggleStar} jumpToMessageId={jumpToMessageId} />
           <ChatInput onSendMessage={handleSendMessage} />
         </div>
       )}

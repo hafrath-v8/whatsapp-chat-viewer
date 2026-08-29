@@ -4,8 +4,11 @@ export function parseWhatsAppChat(content) {
   let currentMessage = null;
   let currentDate = null;
 
-  // Support both 12-hour and 24-hour formats
-  const messageRegex = /^(\d{2}\/\d{2}\/\d{4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*(AM|PM|am|pm)?\s*-\s*([^:]+):\s*(.*)$/;
+  // Support multiple date formats:
+  // 2/21/26, 11:29 PM (M/D/YY with AM/PM)
+  // 21/02/2026, 23:34 (DD/MM/YYYY 24-hour)
+  // 02/06/2025, 10:45 pm (DD/MM/YYYY with AM/PM)
+  const messageRegex = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*(AM|PM|am|pm)?\s*-\s*([^:]+):\s*(.*)$/;
   
   lines.forEach((line, index) => {
     const trimmedLine = line.trim();
@@ -19,11 +22,11 @@ export function parseWhatsAppChat(content) {
       }
 
       const [, date, time, meridiem, sender, content] = match;
-      currentDate = date;
+      currentDate = normalizeDate(date);
       
       currentMessage = {
-        id: index,
-        date: date,
+        id: Number(index), // Ensure number type
+        date: currentDate,
         timestamp: formatTime(time, meridiem),
         sender: sender.trim(),
         content: content,
@@ -32,24 +35,32 @@ export function parseWhatsAppChat(content) {
       };
     } else {
       // Check for system messages
-      if (trimmedLine.includes('Messages and calls are end-to-end encrypted') ||
-          trimmedLine.includes('You deleted this message') ||
-          trimmedLine.includes('This message was edited')) {
+      if (isSystemMessage(trimmedLine)) {
         if (currentMessage) {
           messages.push(currentMessage);
         }
         
         currentMessage = {
-          id: index,
+          id: Number(index),
           date: currentDate || '',
           timestamp: '',
           sender: 'System',
           content: trimmedLine,
           isSystem: true
         };
-      } else if (currentMessage && !isSystemMessage(trimmedLine)) {
+      } else if (currentMessage && !currentMessage.isSystem) {
         // Continuation of previous message (multi-line)
         currentMessage.content += '\n' + trimmedLine;
+      } else {
+        // Standalone line
+        currentMessage = {
+          id: Number(index),
+          date: currentDate || '',
+          timestamp: '',
+          sender: 'System',
+          content: trimmedLine,
+          isSystem: true
+        };
       }
     }
   });
@@ -58,20 +69,55 @@ export function parseWhatsAppChat(content) {
     messages.push(currentMessage);
   }
 
-  // Identify your messages - Change 'AFLAL AHMED' to YOUR name
-  const yourNames = ['you', 'AFLAL AHMED', 'aflal', 'aflal ahmed'];
+  // YOUR NAMES - Both 'Haf_' and '.' are YOU (right side)
+  const yourNames = ['haf_', 'haf', 'hafrath', '.', 'you'];
+  
   messages.forEach(msg => {
-    if (!msg.isSystem) {
+    if (!msg.isSystem && msg.sender) {
       const senderLower = msg.sender.toLowerCase();
-      msg.isSentByMe = yourNames.some(name => senderLower.includes(name.toLowerCase()));
+      msg.isSentByMe = yourNames.some(name => 
+        senderLower === name || senderLower.includes(name)
+      );
     }
   });
 
   return messages;
 }
 
+// Normalize date to DD/MM/YYYY format
+function normalizeDate(dateStr) {
+  const parts = dateStr.split('/');
+  
+  if (parts.length !== 3) return dateStr;
+  
+  let day = parts[0];
+  let month = parts[1];
+  let year = parts[2];
+  
+  // Handle 2-digit year (YY -> YYYY)
+  if (year.length === 2) {
+    year = '20' + year;
+  }
+  
+  // Handle 1-digit year
+  if (year.length === 1) {
+    year = '200' + year;
+  }
+  
+  // Pad day and month with leading zeros
+  day = day.padStart(2, '0');
+  month = month.padStart(2, '0');
+  
+  return `${day}/${month}/${year}`;
+}
+
+// Convert 12-hour time to 24-hour format
 function formatTime(time, meridiem) {
-  if (!meridiem) return time;
+  if (!meridiem) {
+    // Already in 24-hour format
+    const [hours, minutes] = time.split(':').map(Number);
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+  }
   
   let [hours, minutes] = time.split(':').map(Number);
   const isPM = meridiem.toLowerCase() === 'pm';
@@ -85,15 +131,35 @@ function formatTime(time, meridiem) {
   return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
 }
 
+// Enhanced system message detection
 function isSystemMessage(line) {
-  return line.includes('Messages and calls are end-to-end encrypted') ||
-         line.includes('changed the subject') ||
-         line.includes('added') ||
-         line.includes('removed') ||
-         line.includes('left') ||
-         line.includes('changed this group') ||
-         line.includes('security code') ||
-         line.includes('You deleted this message') ||
-         line.includes('This message was edited') ||
-         line.includes('deleted this message');
+  const systemPatterns = [
+    'Messages and calls are end-to-end encrypted',
+    'changed the subject',
+    'changed this group',
+    'added',
+    'removed',
+    'left',
+    'security code',
+    'You deleted this message',
+    'deleted this message',
+    'This message was edited',
+    'message was edited',
+    'changed their phone number',
+    'changed their name',
+    'created this group',
+    'joined using this group',
+    'was added',
+    'were added',
+    'is now an admin',
+    'is no longer an admin',
+    'changed the group description',
+    'changed the group icon',
+    'Missed voice call',
+    'Missed video call',
+    'Video call',
+    'Voice call'
+  ];
+  
+  return systemPatterns.some(pattern => line.includes(pattern));
 }

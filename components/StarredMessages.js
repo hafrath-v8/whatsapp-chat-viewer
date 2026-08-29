@@ -7,8 +7,21 @@ export default function StarredMessages({ messages, starredIds, onClose, onUnsta
   const [selectedMessage, setSelectedMessage] = useState(null);
   const [viewMode, setViewMode] = useState('list');
 
+  // ✅ ADDED: Escape key to close
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const starredMessages = useMemo(() => {
-    const starred = messages.filter(msg => starredIds.includes(msg.id));
+    const starred = messages.filter(msg => 
+      starredIds.includes(Number(msg.id)) || starredIds.includes(msg.id)
+    );
     
     let filtered = starred;
     if (searchTerm.trim()) {
@@ -91,15 +104,21 @@ export default function StarredMessages({ messages, starredIds, onClose, onUnsta
       {/* Header */}
       <div className="smp-header">
         <div className="smp-header-top">
-          <button className="smp-back-btn" onClick={onClose}>
+          {/* ✅ Back button - closes */}
+          <button className="smp-back-btn" onClick={onClose} title="Back">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
               <path d="M15 18L9 12L15 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
           </button>
+          
           <div className="smp-title">
             <h2>Starred Messages</h2>
             <span>{starredIds.length} starred</span>
           </div>
+          
+          {/* ✅ Close button */}
+          <button className="smp-close-x" onClick={onClose} title="Close">✕</button>
+          
           <div className="smp-view-toggle">
             <button 
               className={`smp-view-btn ${viewMode === 'list' ? 'active' : ''}`}
@@ -211,7 +230,7 @@ export default function StarredMessages({ messages, starredIds, onClose, onUnsta
                   className="smp-unstar-btn"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onUnstar(message.id);
+                    onUnstar(Number(message.id));
                   }}
                   title="Remove star"
                 >
@@ -236,7 +255,7 @@ export default function StarredMessages({ messages, starredIds, onClose, onUnsta
                     className="smp-action-btn smp-jump"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onJumpToMessage(message.id);
+                      onJumpToMessage(Number(message.id));
                     }}
                   >
                     <span>📍</span> Jump to Message

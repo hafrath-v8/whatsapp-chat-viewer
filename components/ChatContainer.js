@@ -4,12 +4,13 @@ import MediaMessage from './MediaMessage';
 const PAGE_SIZE = 50;
 const BUFFER_PAGES = 2;
 
-export default function ChatContainer({ messages, starredIds = [], onToggleStar }) {
+export default function ChatContainer({ messages, starredIds = [], onToggleStar, jumpToMessageId = null }) {
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: PAGE_SIZE });
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hoveredMessageId, setHoveredMessageId] = useState(null);
   const [showStarMenu, setShowStarMenu] = useState(null);
   const [isMobile, setIsMobile] = useState(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const containerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const isInitialLoad = useRef(true);
@@ -29,14 +30,48 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   const totalPages = Math.ceil(messages.length / PAGE_SIZE);
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length > 0 && !jumpToMessageId) {
       const start = Math.max(0, messages.length - PAGE_SIZE);
       setVisibleRange({ start, end: messages.length });
     }
   }, [messages]);
 
+  // ✅ FIXED: Show ALL messages from starred to bottom
   useEffect(() => {
-    if (isInitialLoad.current && messages.length > 0) {
+    if (!jumpToMessageId) return;
+    
+    const messageIndex = messages.findIndex(m => 
+      String(m.id) === String(jumpToMessageId) || 
+      m.id === jumpToMessageId ||
+      Number(m.id) === Number(jumpToMessageId)
+    );
+    
+    if (messageIndex !== -1) {
+      // Show 5 messages before + ALL messages after (to bottom)
+      const start = Math.max(0, messageIndex - 5);
+      const end = messages.length;
+      
+      setVisibleRange({ start, end });
+      setIsLoadingMore(false);
+      
+      // Scroll to the starred message
+      setTimeout(() => {
+        const messageId = messages[messageIndex]?.id;
+        const element = document.getElementById(`message-${messageId}`);
+        
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          element.classList.add('highlight-message');
+          setTimeout(() => {
+            element.classList.remove('highlight-message');
+          }, 3000);
+        }
+      }, 300);
+    }
+  }, [jumpToMessageId, messages]);
+
+  useEffect(() => {
+    if (isInitialLoad.current && messages.length > 0 && !jumpToMessageId) {
       scrollToBottom(false);
       isInitialLoad.current = false;
     }
@@ -48,6 +83,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
         behavior: smooth ? 'smooth' : 'auto',
         block: 'end'
       });
+      setShowScrollToBottom(false);
     }
   };
 
@@ -58,10 +94,16 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
     });
   }, []);
 
+  // ✅ Updated: Detect scroll position for button
   const handleScroll = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    // Show/hide scroll to bottom button
+    const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+    setShowScrollToBottom(!isAtBottom);
+
+    // Load more when at top
     if (container.scrollTop < 100 && visibleRange.start > 0 && !isLoadingMore) {
       setIsLoadingMore(true);
       loadMoreMessages();
@@ -84,7 +126,6 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
     setShowStarMenu(null);
   };
 
-  // Long press handler for mobile
   const handleLongPress = (messageId) => {
     setShowStarMenu(messageId);
   };
@@ -92,7 +133,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   const startLongPress = (messageId) => {
     longPressTimerRef.current = setTimeout(() => {
       handleLongPress(messageId);
-    }, 500); // 500ms long press
+    }, 500);
   };
 
   const cancelLongPress = () => {
@@ -145,7 +186,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   };
 
   const isStarred = (messageId) => {
-    return starredIds.includes(messageId);
+    return starredIds.includes(messageId) || starredIds.includes(Number(messageId));
   };
 
   return (
@@ -156,7 +197,8 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
       onClick={() => setShowStarMenu(null)}
       style={{
         WebkitOverflowScrolling: 'touch',
-        overscrollBehaviorY: 'auto'
+        overscrollBehaviorY: 'auto',
+        position: 'relative'
       }}
     >
       <div className="messages-wrapper">
@@ -195,7 +237,8 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                 </div>
               ) : (
                 <div 
-                  id={`message-${messageId}`}
+                  id={`message-${message.id}`}
+                  data-message-id={message.id}
                   className={`message-wrapper ${starred ? 'starred-message' : ''}`}
                   onMouseEnter={() => {
                     if (!isMobile) setHoveredMessageId(messageId);
@@ -210,14 +253,10 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                 >
                   <div className={`message ${message.isSentByMe ? 'sent' : 'received'}`}>
                     <div className="message-content">
-                      {/* Star indicator - always show if starred */}
                       {starred && (
-                        <div className="star-indicator">
-                          ⭐
-                        </div>
+                        <div className="star-indicator">⭐</div>
                       )}
 
-                      {/* Star button - ONLY show on desktop hover, NOT on mobile */}
                       {!isMobile && hoveredMessageId === messageId && !starred && (
                         <button 
                           className="star-btn"
@@ -228,7 +267,6 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                         </button>
                       )}
 
-                      {/* Star button for starred messages on desktop */}
                       {!isMobile && starred && (
                         <button 
                           className="star-btn starred"
@@ -239,7 +277,6 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                         </button>
                       )}
 
-                      {/* Context menu - shows on long press (mobile) or right click (desktop) */}
                       {showStarMenu === messageId && (
                         <>
                           <div className="context-menu-backdrop" onClick={() => setShowStarMenu(null)} />
@@ -308,6 +345,17 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
         })}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* ✅ Scroll to Bottom Button */}
+      {showScrollToBottom && (
+        <button 
+          className="scroll-to-bottom-btn"
+          onClick={() => scrollToBottom(true)}
+          title="Scroll to bottom"
+        >
+          ↓
+        </button>
+      )}
     </div>
   );
 }

@@ -3521,7 +3521,41 @@ body {
 .dark-mode .chart-container {
   background: #2a3942;
 }
+/* Scroll to Bottom Button */
+.scroll-to-bottom-btn {
+  position: fixed;
+  bottom: 80px;
+  right: 20px;
+  background: #075e54;
+  color: white;
+  border: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+  z-index: 50;
+  animation: fadeIn 0.3s ease;
+}
 
+.scroll-to-bottom-btn:hover {
+  transform: scale(1.1);
+  background: #128c7e;
+}
+
+@media (max-width: 480px) {
+  .scroll-to-bottom-btn {
+    bottom: 70px;
+    right: 15px;
+    width: 35px;
+    height: 35px;
+    font-size: 18px;
+  }
+}
 /* Mobile responsive charts */
 @media (max-width: 480px) {
   .chart-container {
@@ -3585,4 +3619,58 @@ body {
 
 .dark-mode .context-menu-item:hover {
   background: #37474f;
+}
+
+/* ============================================
+   SCROLL TO BOTTOM BUTTON
+   ============================================ */
+.scroll-to-bottom-btn {
+  position: fixed !important;
+  bottom: 80px !important;
+  right: 20px !important;
+  background: #075e54 !important;
+  color: white !important;
+  border: 2px solid white !important;
+  width: 45px !important;
+  height: 45px !important;
+  border-radius: 50% !important;
+  cursor: pointer !important;
+  font-size: 22px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.4) !important;
+  z-index: 9999 !important;
+  animation: fadeIn 0.3s ease !important;
+  transition: all 0.3s !important;
+}
+
+.scroll-to-bottom-btn:hover {
+  transform: scale(1.1) !important;
+  background: #128c7e !important;
+}
+
+.scroll-to-bottom-btn:active {
+  transform: scale(0.95) !important;
+}
+
+/* Mobile responsive */
+@media (max-width: 768px) {
+  .scroll-to-bottom-btn {
+    bottom: 70px !important;
+    right: 15px !important;
+    width: 40px !important;
+    height: 40px !important;
+    font-size: 20px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .scroll-to-bottom-btn {
+    bottom: 65px !important;
+    right: 10px !important;
+    width: 35px !important;
+    height: 35px !important;
+    font-size: 18px !important;
+  }
 }
