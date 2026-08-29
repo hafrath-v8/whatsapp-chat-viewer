@@ -36,7 +36,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar,
     }
   }, [messages]);
 
-  // ✅ FIXED: Show ALL messages from starred to bottom
+  // ✅ JUMP: 30 before + 100 after (FAST)
   useEffect(() => {
     if (!jumpToMessageId) return;
     
@@ -46,28 +46,32 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar,
       Number(m.id) === Number(jumpToMessageId)
     );
     
-    if (messageIndex !== -1) {
-      // Show 5 messages before + ALL messages after (to bottom)
-      const start = Math.max(0, messageIndex - 5);
-      const end = messages.length;
+    if (messageIndex === -1) return;
+    
+    // 30 before + 100 after
+    const BEFORE_COUNT = 30;
+    const AFTER_COUNT = 300;
+    
+    const start = Math.max(0, messageIndex - BEFORE_COUNT);
+    const end = Math.min(messages.length, messageIndex + AFTER_COUNT);
+    
+    setVisibleRange({ start, end });
+    setIsLoadingMore(false);
+    setShowScrollToBottom(true);
+    
+    // Instant scroll to starred message
+    setTimeout(() => {
+      const container = containerRef.current;
+      const element = document.getElementById(`message-${jumpToMessageId}`);
       
-      setVisibleRange({ start, end });
-      setIsLoadingMore(false);
-      
-      // Scroll to the starred message
-      setTimeout(() => {
-        const messageId = messages[messageIndex]?.id;
-        const element = document.getElementById(`message-${messageId}`);
-        
-        if (element) {
-          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          element.classList.add('highlight-message');
-          setTimeout(() => {
-            element.classList.remove('highlight-message');
-          }, 3000);
-        }
-      }, 300);
-    }
+      if (container && element) {
+        container.scrollTop = element.offsetTop - container.clientHeight / 2;
+        element.classList.add('highlight-message');
+        setTimeout(() => {
+          element.classList.remove('highlight-message');
+        }, 2000);
+      }
+    }, 200);
   }, [jumpToMessageId, messages]);
 
   useEffect(() => {
@@ -94,16 +98,13 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar,
     });
   }, []);
 
-  // ✅ Updated: Detect scroll position for button
   const handleScroll = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    // Show/hide scroll to bottom button
-    const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
-    setShowScrollToBottom(!isAtBottom);
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+    setShowScrollToBottom(distanceFromBottom > 200);
 
-    // Load more when at top
     if (container.scrollTop < 100 && visibleRange.start > 0 && !isLoadingMore) {
       setIsLoadingMore(true);
       loadMoreMessages();
@@ -346,7 +347,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar,
         <div ref={messagesEndRef} />
       </div>
 
-      {/* ✅ Scroll to Bottom Button */}
+      {/* Scroll to Bottom Button */}
       {showScrollToBottom && (
         <button 
           className="scroll-to-bottom-btn"
