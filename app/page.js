@@ -72,10 +72,10 @@ export default function Home() {
   const [activeFeature, setActiveFeature] = useState(null);
   const [starredIds, setStarredIds] = useState([]);
   const [chatTheme, setChatTheme] = useState('default');
+  const [jumpToMessageId, setJumpToMessageId] = useState(null); // ✅ ADDED
   const fileInputRef = useRef(null);
   const workerRef = useRef(null);
 
-  // Apply theme helper functions
   const applyTheme = (themeId) => {
     const theme = THEMES.find(t => t.id === themeId);
     if (theme) {
@@ -95,7 +95,6 @@ export default function Home() {
     document.documentElement.style.setProperty('--chat-pattern-repeat', 'no-repeat');
   };
 
-  // Load saved theme on mount
   useEffect(() => {
     const savedTheme = localStorage.getItem('chatTheme');
     const savedCustomImage = localStorage.getItem('customChatWallpaper');
@@ -109,7 +108,6 @@ export default function Home() {
     }
   }, []);
 
-  // Apply theme when chatTheme changes
   useEffect(() => {
     if (chatTheme === 'custom') {
       const savedImage = localStorage.getItem('customChatWallpaper');
@@ -122,7 +120,6 @@ export default function Home() {
     localStorage.setItem('chatTheme', chatTheme);
   }, [chatTheme]);
 
-  // Initialize Web Worker
   useEffect(() => {
     if (typeof window !== 'undefined' && window.Worker) {
       workerRef.current = new Worker(new URL('../utils/chatWorker.js', import.meta.url));
@@ -159,7 +156,6 @@ export default function Home() {
     };
   }, [fileName]);
 
-  // Load saved chat and starred messages
   useEffect(() => {
     const loadSavedData = async () => {
       try {
@@ -182,7 +178,6 @@ export default function Home() {
     loadSavedData();
   }, []);
 
-  // Dark mode toggle
   useEffect(() => {
     if (darkMode) {
       document.body.classList.add('dark-mode');
@@ -191,7 +186,6 @@ export default function Home() {
     }
   }, [darkMode]);
 
-  // Keyboard shortcuts
   const handleShortcut = (action) => {
     switch(action) {
       case 'search':
@@ -334,30 +328,23 @@ export default function Home() {
     }
   };
 
-  // Star message handler
   const handleToggleStar = async (messageId) => {
     const updated = await toggleStarMessage(messageId, starredIds);
     setStarredIds(updated);
   };
 
-  // Jump to message
+  // ✅ FIXED: Jump to message
   const handleJumpToMessage = (messageId) => {
     setShowStarred(false);
     setActiveFeature(null);
+    setFilteredMessages(messages);
+    setJumpToMessageId(messageId);
     
     setTimeout(() => {
-      const messageElement = document.getElementById(`message-${messageId}`);
-      if (messageElement) {
-        messageElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        messageElement.classList.add('highlight-message');
-        setTimeout(() => {
-          messageElement.classList.remove('highlight-message');
-        }, 2000);
-      }
-    }, 100);
+      setJumpToMessageId(null);
+    }, 5000);
   };
 
-  // Feature toggle handlers
   const handleSearch = () => {
     if (activeFeature === 'search') {
       closeAllFeatures();
@@ -537,7 +524,6 @@ export default function Home() {
         </div>
       ) : (
         <div className="chat-app">
-          {/* Search Feature */}
           {showSearch && activeFeature === 'search' && (
             <div className="feature-panel search-panel">
               <SearchBar 
@@ -555,7 +541,6 @@ export default function Home() {
             </div>
           )}
 
-          {/* Filter Feature */}
           {showFilter && activeFeature === 'filter' && (
             <div className="feature-panel filter-panel">
               <FilterBar 
@@ -566,22 +551,14 @@ export default function Home() {
             </div>
           )}
 
-          {/* Stats Feature */}
           {showStats && activeFeature === 'stats' && (
             <div className="stats-overlay">
               <div className="stats-container">
-                <StatsDashboard messages={filteredMessages} />
-                <button 
-                  className="close-stats-btn"
-                  onClick={closeAllFeatures}
-                >
-                  ✕ Close
-                </button>
+                <StatsDashboard messages={filteredMessages} onClose={closeAllFeatures} />
               </div>
             </div>
           )}
 
-          {/* Starred Messages Feature */}
           {showStarred && activeFeature === 'starred' && (
             <div className="stats-overlay">
               <div className="stats-container">
@@ -596,7 +573,6 @@ export default function Home() {
             </div>
           )}
 
-          {/* Chat Summary Feature */}
           {showSummary && activeFeature === 'summary' && (
             <div className="stats-overlay">
               <div className="stats-container">
@@ -608,7 +584,6 @@ export default function Home() {
             </div>
           )}
 
-          {/* Theme Selector */}
           {showTheme && activeFeature === 'theme' && (
             <div className="stats-overlay">
               <div className="stats-container">
@@ -650,6 +625,7 @@ export default function Home() {
             messages={filteredMessages} 
             starredIds={starredIds}
             onToggleStar={handleToggleStar}
+            jumpToMessageId={jumpToMessageId} // ✅ ADDED
           />
           <ChatInput onSendMessage={handleSendMessage} />
         </div>
