@@ -11,10 +11,12 @@ function parseLargeChat(content) {
   let currentMessage = null;
   let currentDate = null;
 
-  // Support both 12-hour and 24-hour formats
-  const messageRegex = /^(\d{2}\/\d{2}\/\d{4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*(AM|PM|am|pm)?\s*-\s*([^:]+):\s*(.*)$/;
+  // Support multiple date formats:
+  // 2/21/26, 11:29 PM (M/D/YY with AM/PM)
+  // 21/02/2026, 23:34 (DD/MM/YYYY 24-hour)
+  // 25/02/2026, 21:15 (DD/MM/YYYY 24-hour)
+  const messageRegex = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*(AM|PM|am|pm)?\s*-\s*([^:]+):\s*(.*)$/;
   
-  // Process lines in chunks for better performance
   const CHUNK_SIZE = 10000;
   
   for (let startIndex = 0; startIndex < lines.length; startIndex += CHUNK_SIZE) {
@@ -32,11 +34,11 @@ function parseLargeChat(content) {
         }
 
         const [, date, time, meridiem, sender, content] = match;
-        currentDate = date;
+        currentDate = normalizeDate(date);
         
         currentMessage = {
           id: index,
-          date: date,
+          date: currentDate,
           timestamp: formatTime(time, meridiem),
           sender: sender.trim(),
           content: content,
@@ -44,7 +46,6 @@ function parseLargeChat(content) {
           isSystem: false
         };
       } else {
-        // Check for system messages
         if (isSystemMessage(trimmedLine)) {
           if (currentMessage) {
             messages.push(currentMessage);
@@ -61,11 +62,7 @@ function parseLargeChat(content) {
         } else if (currentMessage && !currentMessage.isSystem) {
           // Continuation of previous message (multi-line)
           currentMessage.content += '\n' + trimmedLine;
-        } else if (currentMessage && currentMessage.isSystem) {
-          // Multiple system messages
-          currentMessage.content += '\n' + trimmedLine;
         } else {
-          // Standalone line without date - could be system or orphan
           currentMessage = {
             id: index,
             date: currentDate || '',
@@ -78,7 +75,6 @@ function parseLargeChat(content) {
       }
     }
     
-    // Report progress
     const progress = Math.round((endIndex / lines.length) * 100);
     self.postMessage({ progress });
   }
@@ -87,20 +83,19 @@ function parseLargeChat(content) {
     messages.push(currentMessage);
   }
 
-  // Batch process sender identification for performance
-  // CHANGE 'AFLAL AHMED' to YOUR name
-  const yourNames = ['you', 'AFLAL AHMED', 'aflal', 'aflal ahmed', 'Haf_', 'haf'];
+  // YOUR NAMES - Both 'Haf_' and '.' are YOU (right side)
+  const yourNames = ['haf_', 'haf', 'hafrath', '.', 'you'];
+  
   const senderMap = new Map();
   
   for (let i = 0; i < messages.length; i++) {
     if (!messages[i].isSystem && messages[i].sender) {
       const senderLower = messages[i].sender.toLowerCase();
       
-      // Check if we already processed this sender
       if (senderMap.has(senderLower)) {
         messages[i].isSentByMe = senderMap.get(senderLower);
       } else {
-        const isMe = yourNames.some(name => senderLower.includes(name.toLowerCase()));
+        const isMe = yourNames.some(name => senderLower === name || senderLower.includes(name));
         senderMap.set(senderLower, isMe);
         messages[i].isSentByMe = isMe;
       }
@@ -110,9 +105,36 @@ function parseLargeChat(content) {
   return messages;
 }
 
+// Normalize date to DD/MM/YYYY format
+function normalizeDate(dateStr) {
+  const parts = dateStr.split('/');
+  
+  if (parts.length !== 3) return dateStr;
+  
+  let day = parts[0];
+  let month = parts[1];
+  let year = parts[2];
+  
+  if (year.length === 2) {
+    year = '20' + year;
+  }
+  
+  if (year.length === 1) {
+    year = '200' + year;
+  }
+  
+  day = day.padStart(2, '0');
+  month = month.padStart(2, '0');
+  
+  return `${day}/${month}/${year}`;
+}
+
 // Convert 12-hour time to 24-hour format
 function formatTime(time, meridiem) {
-  if (!meridiem) return time;
+  if (!meridiem) {
+    const [hours, minutes] = time.split(':').map(Number);
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+  }
   
   let [hours, minutes] = time.split(':').map(Number);
   const isPM = meridiem.toLowerCase() === 'pm';
