@@ -9,6 +9,8 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hoveredMessageId, setHoveredMessageId] = useState(null);
   const [showStarMenu, setShowStarMenu] = useState(null);
+  const [touchStartX, setTouchStartX] = useState(null);
+  const [touchStartY, setTouchStartY] = useState(null);
   const containerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const isInitialLoad = useRef(true);
@@ -74,6 +76,50 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
     setShowStarMenu(messageId);
   };
 
+  // Mobile touch handlers
+  const handleTouchStart = (messageId, event) => {
+    setTouchStartX(event.touches[0].clientX);
+    setTouchStartY(event.touches[0].clientY);
+  };
+
+  const handleTouchEnd = (messageId, event) => {
+    if (touchStartX === null || touchStartY === null) return;
+
+    const touchEndX = event.changedTouches[0].clientX;
+    const touchEndY = event.changedTouches[0].clientY;
+    const deltaX = touchEndX - touchStartX;
+    const deltaY = touchEndY - touchStartY;
+
+    // Detect swipe left/right (for future actions)
+    if (Math.abs(deltaX) > 50 && Math.abs(deltaY) < 30) {
+      // Swipe detected
+      if (deltaX < 0) {
+        // Swipe left - could show actions
+        setShowStarMenu(messageId);
+      }
+    }
+
+    // Reset touch positions
+    setTouchStartX(null);
+    setTouchStartY(null);
+  };
+
+  const handleLongPress = (messageId) => {
+    setShowStarMenu(messageId);
+  };
+
+  let longPressTimer;
+
+  const startLongPress = (messageId) => {
+    longPressTimer = setTimeout(() => {
+      handleLongPress(messageId);
+    }, 500);
+  };
+
+  const cancelLongPress = () => {
+    clearTimeout(longPressTimer);
+  };
+
   lastDate = null;
 
   const isMediaMessage = (message) => {
@@ -109,6 +155,11 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
       ref={containerRef}
       onScroll={handleScroll}
       onClick={() => setShowStarMenu(null)}
+      style={{
+        WebkitOverflowScrolling: 'touch',
+        overscrollBehavior: 'contain',
+        touchAction: 'pan-y'
+      }}
     >
       <div className="messages-wrapper">
         {visibleRange.start > 0 && (
@@ -149,6 +200,15 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                   onMouseEnter={() => setHoveredMessageId(messageId)}
                   onMouseLeave={() => setHoveredMessageId(null)}
                   onContextMenu={(e) => handleMessageContext(messageId, e)}
+                  onTouchStart={(e) => {
+                    handleTouchStart(messageId, e);
+                    startLongPress(messageId);
+                  }}
+                  onTouchEnd={(e) => {
+                    handleTouchEnd(messageId, e);
+                    cancelLongPress();
+                  }}
+                  onTouchMove={cancelLongPress}
                 >
                   <div className={`message ${message.isSentByMe ? 'sent' : 'received'}`}>
                     <div className="message-content">
@@ -159,8 +219,8 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                         </div>
                       )}
 
-                      {/* Hover star button */}
-                      {hoveredMessageId === messageId && (
+                      {/* Star button - visible on hover (desktop) or always (mobile) */}
+                      {(hoveredMessageId === messageId || starred) && (
                         <button 
                           className={`star-btn ${starred ? 'starred' : ''}`}
                           onClick={(e) => handleStarClick(messageId, e)}
@@ -172,24 +232,44 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
 
                       {/* Context menu for star */}
                       {showStarMenu === messageId && (
-                        <div className="message-context-menu">
-                          <button 
-                            className="context-menu-item"
-                            onClick={(e) => handleStarClick(messageId, e)}
-                          >
-                            {starred ? '⭐ Remove Star' : '☆ Add Star'}
-                          </button>
-                          <button 
-                            className="context-menu-item"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigator.clipboard.writeText(message.content);
-                              setShowStarMenu(null);
-                            }}
-                          >
-                            📋 Copy Message
-                          </button>
-                        </div>
+                        <>
+                          <div className="context-menu-backdrop" onClick={() => setShowStarMenu(null)} />
+                          <div className="message-context-menu">
+                            <button 
+                              className="context-menu-item"
+                              onClick={(e) => handleStarClick(messageId, e)}
+                            >
+                              <span className="context-menu-icon">{starred ? '⭐' : '☆'}</span>
+                              {starred ? 'Remove Star' : 'Add Star'}
+                            </button>
+                            <button 
+                              className="context-menu-item"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard.writeText(message.content);
+                                setShowStarMenu(null);
+                              }}
+                            >
+                              <span className="context-menu-icon">📋</span>
+                              Copy Message
+                            </button>
+                            <button 
+                              className="context-menu-item"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (navigator.share) {
+                                  navigator.share({ text: message.content });
+                                } else {
+                                  navigator.clipboard.writeText(message.content);
+                                }
+                                setShowStarMenu(null);
+                              }}
+                            >
+                              <span className="context-menu-icon">📤</span>
+                              Share
+                            </button>
+                          </div>
+                        </>
                       )}
 
                       {!message.isSentByMe && (
