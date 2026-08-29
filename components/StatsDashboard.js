@@ -12,7 +12,7 @@ import {
   Legend,
   Filler
 } from 'chart.js';
-import { Doughnut, Bar, Line, Pie } from 'react-chartjs-2';
+import { Doughnut, Bar, Pie } from 'react-chartjs-2';
 
 ChartJS.register(
   ArcElement,
@@ -33,6 +33,16 @@ export default function StatsDashboard({ messages, onClose }) {
   const [stats, setStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   useEffect(() => {
     if (messages && messages.length > 0) {
@@ -104,7 +114,7 @@ export default function StatsDashboard({ messages, onClose }) {
         }
       }
     });
-    const topEmojis = Object.entries(emojiStats).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const topEmojis = Object.entries(emojiStats).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
     const responseTimes = [];
     let lastMessageTime = null;
@@ -126,34 +136,14 @@ export default function StatsDashboard({ messages, onClose }) {
     const fastestResponse = responseTimes.length > 0 ? Math.min(...responseTimes) : 0;
     const slowestResponse = responseTimes.length > 0 ? Math.max(...responseTimes) : 0;
 
-    const conversationStarters = {};
-    let lastConvTime = null;
-    const GAP_THRESHOLD = 60;
-    messages.filter(m => !m.isSystem && m.timestamp).forEach(msg => {
-      if (lastConvTime) {
-        const [hours, minutes] = msg.timestamp.split(':').map(Number);
-        const msgTime = hours * 60 + minutes;
-        const [lastHours, lastMinutes] = lastConvTime.split(':').map(Number);
-        const lastTime = lastHours * 60 + lastMinutes;
-        let diff = msgTime - lastTime;
-        if (diff < 0) diff += 24 * 60;
-        if (diff > GAP_THRESHOLD) {
-          conversationStarters[msg.sender] = (conversationStarters[msg.sender] || 0) + 1;
-        }
-      } else {
-        conversationStarters[msg.sender] = (conversationStarters[msg.sender] || 0) + 1;
-      }
-      lastConvTime = msg.timestamp;
-    });
-
     const mediaBreakdown = { images: 0, videos: 0, audio: 0, documents: 0, locations: 0, contacts: 0, stickers: 0, gifs: 0 };
     messages.forEach(msg => {
       if (!msg.content) return;
       const content = msg.content.toLowerCase();
-      if (content.includes('image') || content.includes('img-') || content.includes('.jpg') || content.includes('.png')) mediaBreakdown.images++;
-      if (content.includes('video') || content.includes('vid-') || content.includes('.mp4')) mediaBreakdown.videos++;
-      if (content.includes('audio') || content.includes('aud-') || content.includes('.mp3')) mediaBreakdown.audio++;
-      if (content.includes('document') || content.includes('doc-') || content.includes('.pdf')) mediaBreakdown.documents++;
+      if (content.includes('image') || content.includes('img-')) mediaBreakdown.images++;
+      if (content.includes('video') || content.includes('vid-')) mediaBreakdown.videos++;
+      if (content.includes('audio') || content.includes('aud-')) mediaBreakdown.audio++;
+      if (content.includes('document') || content.includes('doc-')) mediaBreakdown.documents++;
       if (content.includes('location')) mediaBreakdown.locations++;
       if (content.includes('contact') || content.includes('vcard')) mediaBreakdown.contacts++;
       if (content.includes('sticker') || content.includes('stk-')) mediaBreakdown.stickers++;
@@ -172,7 +162,7 @@ export default function StatsDashboard({ messages, onClose }) {
         });
       }
     });
-    const topWords = Object.entries(wordStats).sort((a, b) => b[1] - a[1]).slice(0, 15);
+    const topWords = Object.entries(wordStats).sort((a, b) => b[1] - a[1]).slice(0, 10);
 
     const lengthDistribution = { veryShort: 0, short: 0, medium: 0, long: 0, veryLong: 0 };
     messages.filter(m => !m.isSystem && m.content).forEach(msg => {
@@ -189,7 +179,7 @@ export default function StatsDashboard({ messages, onClose }) {
     return {
       totalMessages, sentByMe, received, systemMessages, senderStats,
       mostActiveDay, mostActiveHour, avgLength, topEmojis, totalDays,
-      avgResponse, fastestResponse, slowestResponse, conversationStarters,
+      avgResponse, fastestResponse, slowestResponse,
       mediaBreakdown, topWords, lengthDistribution, longestMessage,
       shortestMessage, dayOfWeekStats, hourStats, dateStats
     };
@@ -200,8 +190,8 @@ export default function StatsDashboard({ messages, onClose }) {
       <div className="stats-polished">
         <div className="sp-loading">
           <div className="loading-spinner"></div>
-          <h3>Calculating Statistics...</h3>
-          <p>Processing {messages?.length?.toLocaleString() || 0} messages</p>
+          <h3>Calculating...</h3>
+          <p>{messages?.length?.toLocaleString() || 0} messages</p>
         </div>
       </div>
     );
@@ -209,13 +199,13 @@ export default function StatsDashboard({ messages, onClose }) {
 
   if (!stats) return null;
 
-  // Chart Data
+  // Chart Data with smaller sizes for mobile
   const senderChartData = {
     labels: Object.keys(stats.senderStats),
     datasets: [{
       data: Object.values(stats.senderStats),
-      backgroundColor: Object.keys(stats.senderStats).map((_, i) => COLORS[i % COLORS.length]),
-      borderWidth: 2,
+      backgroundColor: COLORS,
+      borderWidth: 1,
       borderColor: '#fff',
     }]
   };
@@ -228,7 +218,7 @@ export default function StatsDashboard({ messages, onClose }) {
       backgroundColor: 'rgba(37, 211, 102, 0.7)',
       borderColor: '#25d366',
       borderWidth: 1,
-      borderRadius: 4,
+      borderRadius: 3,
     }]
   };
 
@@ -237,7 +227,7 @@ export default function StatsDashboard({ messages, onClose }) {
     datasets: [{
       data: Object.keys(stats.mediaBreakdown).filter(k => stats.mediaBreakdown[k] > 0).map(k => stats.mediaBreakdown[k]),
       backgroundColor: COLORS,
-      borderWidth: 2,
+      borderWidth: 1,
       borderColor: '#fff',
     }]
   };
@@ -246,16 +236,24 @@ export default function StatsDashboard({ messages, onClose }) {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: { position: 'bottom', labels: { padding: 10, usePointStyle: true, font: { size: 10 } } },
+      legend: { 
+        position: 'bottom', 
+        labels: { 
+          padding: isMobile ? 5 : 10, 
+          usePointStyle: true, 
+          font: { size: isMobile ? 8 : 10 } 
+        } 
+      },
     },
   };
 
   return (
     <div className="stats-polished">
+      {/* Header */}
       <div className="sp-header">
         <div className="sp-header-top">
           <button className="sp-close-btn" onClick={onClose}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M15 18L9 12L15 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
           </button>
@@ -264,6 +262,8 @@ export default function StatsDashboard({ messages, onClose }) {
             <span>Chat Analytics</span>
           </div>
         </div>
+        
+        {/* Scrollable Tabs */}
         <div className="sp-tabs">
           <button className={`sp-tab ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>📊 Overview</button>
           <button className={`sp-tab ${activeTab === 'senders' ? 'active' : ''}`} onClick={() => setActiveTab('senders')}>👤 Senders</button>
@@ -274,6 +274,7 @@ export default function StatsDashboard({ messages, onClose }) {
         </div>
       </div>
 
+      {/* Scrollable Content */}
       <div className="sp-content">
         {activeTab === 'overview' && (
           <div className="sp-overview">
@@ -284,16 +285,15 @@ export default function StatsDashboard({ messages, onClose }) {
               <div className="sp-stat-card"><div className="sp-stat-icon">📅</div><div className="sp-stat-value">{stats.totalDays}</div><div className="sp-stat-label">Days</div></div>
             </div>
 
-            {/* Sender Distribution Chart */}
-            <div className="chart-container">
+            <div className="chart-container" style={{ height: isMobile ? '150px' : '250px' }}>
               <Doughnut data={senderChartData} options={chartOptions} />
             </div>
 
             <div className="sp-highlight-card">
               <div className="sp-highlight-header"><span>⚡</span><h4>Quick Insights</h4></div>
-              <div className="sp-highlight-row"><span>Average Message Length</span><strong>{stats.avgLength} chars</strong></div>
-              <div className="sp-highlight-row"><span>Average Response Time</span><strong>{stats.avgResponse} min</strong></div>
-              <div className="sp-highlight-row"><span>System Messages</span><strong>{stats.systemMessages}</strong></div>
+              <div className="sp-highlight-row"><span>Avg Msg Length</span><strong>{stats.avgLength} chars</strong></div>
+              <div className="sp-highlight-row"><span>Avg Response</span><strong>{stats.avgResponse} min</strong></div>
+              <div className="sp-highlight-row"><span>System Msgs</span><strong>{stats.systemMessages}</strong></div>
             </div>
 
             {stats.topEmojis.length > 0 && (
@@ -332,8 +332,7 @@ export default function StatsDashboard({ messages, onClose }) {
 
         {activeTab === 'activity' && (
           <div className="sp-activity">
-            {/* Hourly Chart */}
-            <div className="chart-container">
+            <div className="chart-container" style={{ height: isMobile ? '150px' : '250px' }}>
               <Bar data={hourChartData} options={{ ...chartOptions, plugins: { legend: { display: false } } }} />
             </div>
 
@@ -356,12 +355,12 @@ export default function StatsDashboard({ messages, onClose }) {
         {activeTab === 'timing' && (
           <div className="sp-timing">
             <div className="sp-timing-grid">
-              <div className="sp-timing-card"><span>Average</span><strong>{stats.avgResponse} min</strong></div>
-              <div className="sp-timing-card"><span>Fastest</span><strong>{stats.fastestResponse} min</strong></div>
-              <div className="sp-timing-card"><span>Slowest</span><strong>{stats.slowestResponse} min</strong></div>
+              <div className="sp-timing-card"><span>Average</span><strong>{stats.avgResponse}m</strong></div>
+              <div className="sp-timing-card"><span>Fastest</span><strong>{stats.fastestResponse}m</strong></div>
+              <div className="sp-timing-card"><span>Slowest</span><strong>{stats.slowestResponse}m</strong></div>
             </div>
 
-            <h4>Message Length Distribution</h4>
+            <h4>Message Length</h4>
             <div className="sp-length-dist">
               {Object.entries({ '1-10': stats.lengthDistribution.veryShort, '11-50': stats.lengthDistribution.short, '51-100': stats.lengthDistribution.medium, '101-500': stats.lengthDistribution.long, '500+': stats.lengthDistribution.veryLong }).map(([label, count]) => (
                 <div key={label} className="sp-length-item">
@@ -393,8 +392,7 @@ export default function StatsDashboard({ messages, onClose }) {
 
         {activeTab === 'media' && (
           <div className="sp-media">
-            {/* Media Pie Chart */}
-            <div className="chart-container">
+            <div className="chart-container" style={{ height: isMobile ? '150px' : '250px' }}>
               <Pie data={mediaChartData} options={chartOptions} />
             </div>
 
