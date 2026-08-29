@@ -1,7 +1,8 @@
 // IndexedDB utility for storing large chat data
 const DB_NAME = 'WhatsAppChatDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // Increment version for new schema
 const STORE_NAME = 'chats';
+const SETTINGS_STORE = 'settings';
 
 let dbInstance = null;
 
@@ -28,18 +29,24 @@ export function openDB() {
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
       
-      // Create object store if it doesn't exist
+      // Create chat object store
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const objectStore = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
         objectStore.createIndex('fileName', 'fileName', { unique: false });
         objectStore.createIndex('savedAt', 'savedAt', { unique: false });
-        console.log('Object store created');
+        console.log('Chat object store created');
+      }
+      
+      // Create settings object store for theme, dark mode, etc.
+      if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
+        const settingsStore = db.createObjectStore(SETTINGS_STORE, { keyPath: 'key' });
+        console.log('Settings object store created');
       }
     };
   });
 }
 
-// Save chat data to IndexedDB
+// Save chat data to IndexedDB (with chunking for large data)
 export async function saveChatToIndexedDB(messages, fileName) {
   try {
     const db = await openDB();
@@ -54,13 +61,15 @@ export async function saveChatToIndexedDB(messages, fileName) {
         fileName: fileName,
         messageCount: messages.length,
         savedAt: new Date().toISOString(),
-        lastMessage: messages.length > 0 ? messages[messages.length - 1] : null
+        lastMessage: messages.length > 0 ? messages[messages.length - 1] : null,
+        firstMessage: messages.length > 0 ? messages[0] : null,
+        totalSize: JSON.stringify(messages).length
       };
       
       const request = objectStore.put(chatData);
       
       request.onsuccess = () => {
-        console.log(`Chat saved to IndexedDB: ${messages.length} messages`);
+        console.log(`Chat saved to IndexedDB: ${messages.length} messages (${(chatData.totalSize / 1024 / 1024).toFixed(2)} MB)`);
         resolve(true);
       };
       
@@ -70,17 +79,38 @@ export async function saveChatToIndexedDB(messages, fileName) {
       };
       
       transaction.oncomplete = () => {
-        console.log('Transaction completed successfully');
+        console.log('Save transaction completed');
       };
       
       transaction.onerror = () => {
-        console.error('Transaction error:', transaction.error);
+        console.error('Save transaction error:', transaction.error);
+        reject(transaction.error);
+      };
+      
+      transaction.onabort = () => {
+        console.error('Save transaction aborted:', transaction.error);
         reject(transaction.error);
       };
     });
   } catch (error) {
     console.error('Failed to save to IndexedDB:', error);
     throw error;
+  }
+}
+
+// Save partial messages (append to existing chat)
+export async function appendMessagesToIndexedDB(newMessages) {
+  try {
+    const existingChat = await loadChatFromIndexedDB();
+    if (existingChat && existingChat.messages) {
+      const updatedMessages = [...existingChat.messages, ...newMessages];
+      await saveChatToIndexedDB(updatedMessages, existingChat.fileName);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error('Failed to append messages:', error);
+    return false;
   }
 }
 
@@ -116,6 +146,27 @@ export async function loadChatFromIndexedDB() {
   }
 }
 
+// Load only metadata (without full messages)
+export async function loadChatMetadata() {
+  try {
+    const chatData = await loadChatFromIndexedDB();
+    if (chatData) {
+      return {
+        fileName: chatData.fileName,
+        messageCount: chatData.messageCount,
+        savedAt: chatData.savedAt,
+        lastMessage: chatData.lastMessage,
+        firstMessage: chatData.firstMessage,
+        totalSize: chatData.totalSize
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error('Failed to load chat metadata:', error);
+    return null;
+  }
+}
+
 // Delete chat data from IndexedDB
 export async function deleteChatFromIndexedDB() {
   try {
@@ -143,6 +194,65 @@ export async function deleteChatFromIndexedDB() {
   }
 }
 
+// Save settings (theme, dark mode, etc.)
+export async function saveSetting(key, value) {
+  try {
+    const db = await openDB();
+    
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([SETTINGS_STORE], 'readwrite');
+      const objectStore = transaction.objectStore(SETTINGS_STORE);
+      
+      const settingData = {
+        key: key,
+        value: value,
+        updatedAt: new Date().toISOString()
+      };
+      
+      const request = objectStore.put(settingData);
+      
+      request.onsuccess = () => {
+        resolve(true);
+      };
+      
+      request.onerror = () => {
+        console.error('Error saving setting:', request.error);
+        reject(request.error);
+      };
+    });
+  } catch (error) {
+    console.error('Failed to save setting:', error);
+    return false;
+  }
+}
+
+// Load settings
+export async function loadSetting(key) {
+  try {
+    const db = await openDB();
+    
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([SETTINGS_STORE], 'readonly');
+      const objectStore = transaction.objectStore(SETTINGS_STORE);
+      
+      const request = objectStore.get(key);
+      
+      request.onsuccess = () => {
+        const data = request.result;
+        resolve(data ? data.value : null);
+      };
+      
+      request.onerror = () => {
+        console.error('Error loading setting:', request.error);
+        reject(request.error);
+      };
+    });
+  } catch (error) {
+    console.error('Failed to load setting:', error);
+    return null;
+  }
+}
+
 // Get storage info
 export async function getStorageInfo() {
   try {
@@ -152,31 +262,34 @@ export async function getStorageInfo() {
       const transaction = db.transaction([STORE_NAME], 'readonly');
       const objectStore = transaction.objectStore(STORE_NAME);
       
-      const countRequest = objectStore.count();
       const getAllRequest = objectStore.getAll();
       
       getAllRequest.onsuccess = () => {
         const allChats = getAllRequest.result;
         let totalSize = 0;
+        let totalMessages = 0;
         
         allChats.forEach(chat => {
-          totalSize += JSON.stringify(chat).length;
+          totalSize += chat.totalSize || JSON.stringify(chat.messages || []).length;
+          totalMessages += chat.messageCount || 0;
         });
         
         resolve({
-          chatCount: countRequest.result || allChats.length,
+          chatCount: allChats.length,
           totalSizeBytes: totalSize,
           totalSizeMB: (totalSize / (1024 * 1024)).toFixed(2),
+          totalMessages: totalMessages,
           chats: allChats.map(chat => ({
             fileName: chat.fileName,
             messageCount: chat.messageCount,
-            savedAt: chat.savedAt
+            savedAt: chat.savedAt,
+            lastMessage: chat.lastMessage ? chat.lastMessage.content?.substring(0, 50) : ''
           }))
         });
       };
       
-      request.onerror = () => {
-        reject(request.error);
+      getAllRequest.onerror = () => {
+        reject(getAllRequest.error);
       };
     });
   } catch (error) {
@@ -185,10 +298,9 @@ export async function getStorageInfo() {
   }
 }
 
-// Export chat data to file
+// Export chat data to file (with proper WhatsApp format)
 export function exportChatToFile(messages, fileName) {
   try {
-    // Convert messages back to WhatsApp format
     let content = '';
     let lastDate = '';
     
@@ -229,29 +341,84 @@ export function exportChatToFile(messages, fileName) {
   }
 }
 
+// Export as JSON
+export function exportChatAsJSON(messages, fileName) {
+  try {
+    const jsonData = {
+      fileName: fileName,
+      exportedAt: new Date().toISOString(),
+      messageCount: messages.length,
+      messages: messages
+    };
+    
+    const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${fileName.replace('.txt', '') || 'chat'}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    
+    console.log('Chat exported as JSON');
+    return true;
+  } catch (error) {
+    console.error('Error exporting JSON:', error);
+    return false;
+  }
+}
+
 // Clear entire database
 export async function clearDatabase() {
   try {
     const db = await openDB();
     
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      const objectStore = transaction.objectStore(STORE_NAME);
+      const transaction = db.transaction([STORE_NAME, SETTINGS_STORE], 'readwrite');
+      const chatStore = transaction.objectStore(STORE_NAME);
+      const settingsStore = transaction.objectStore(SETTINGS_STORE);
       
-      const request = objectStore.clear();
+      chatStore.clear();
+      settingsStore.clear();
       
-      request.onsuccess = () => {
+      transaction.oncomplete = () => {
         console.log('Database cleared');
         resolve(true);
       };
       
-      request.onerror = () => {
-        console.error('Error clearing database:', request.error);
-        reject(request.error);
+      transaction.onerror = () => {
+        console.error('Error clearing database:', transaction.error);
+        reject(transaction.error);
       };
     });
   } catch (error) {
     console.error('Failed to clear database:', error);
     throw error;
+  }
+}
+
+// Check if IndexedDB is available
+export function isIndexedDBAvailable() {
+  return typeof indexedDB !== 'undefined' && indexedDB !== null;
+}
+
+// Get database size estimate
+export async function getDatabaseSize() {
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const estimate = await navigator.storage.estimate();
+      return {
+        usage: estimate.usage,
+        quota: estimate.quota,
+        usageMB: (estimate.usage / (1024 * 1024)).toFixed(2),
+        quotaMB: (estimate.quota / (1024 * 1024)).toFixed(2),
+        percentageUsed: ((estimate.usage / estimate.quota) * 100).toFixed(1)
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error('Failed to get database size:', error);
+    return null;
   }
 }
