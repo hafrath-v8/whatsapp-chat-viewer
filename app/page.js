@@ -9,6 +9,8 @@ import StatsDashboard from '../components/StatsDashboard';
 import FilterBar from '../components/FilterBar';
 import StarredMessages from '../components/StarredMessages';
 import KeyboardShortcuts from '../components/KeyboardShortcuts';
+import ThemeSelector from '../components/ThemeSelector';
+
 import { 
   saveChatToIndexedDB, 
   loadChatFromIndexedDB, 
@@ -23,6 +25,36 @@ import {
 } from '../utils/starredMessages';
 import { exportChatAsHTML } from '../utils/exportHTML';
 
+const THEMES = [
+  { id: 'default', name: 'Default', background: '#e5ddd5', pattern: 'default' },
+  { id: 'dark', name: 'Dark', background: '#0b141a', pattern: 'dark' },
+  { id: 'light', name: 'Light', background: '#f0f0f0', pattern: 'light' },
+  { id: 'green', name: 'Green', background: '#dcf8c6', pattern: 'green' },
+  { id: 'blue', name: 'Blue', background: '#e3f2fd', pattern: 'blue' },
+  { id: 'pink', name: 'Pink', background: '#fce4ec', pattern: 'pink' },
+  { id: 'purple', name: 'Purple', background: '#f3e5f5', pattern: 'purple' },
+  { id: 'orange', name: 'Orange', background: '#fff3e0', pattern: 'orange' },
+  { id: 'teal', name: 'Teal', background: '#e0f2f1', pattern: 'teal' },
+  { id: 'nature', name: 'Nature', background: '#e8f5e9', pattern: 'nature' },
+  { id: 'sunset', name: 'Sunset', background: '#fbe9e7', pattern: 'sunset' },
+  { id: 'ocean', name: 'Ocean', background: '#e1f5fe', pattern: 'ocean' },
+];
+
+const PATTERNS = {
+  default: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23d5d0c9' fill-opacity='0.4'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
+  dark: `none`,
+  light: `none`,
+  green: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23c8e6c9' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  blue: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23bbdefb' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  pink: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23f8bbd0' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  purple: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23e1bee7' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  orange: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23ffe0b2' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  teal: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23b2dfdb' fill-opacity='0.3'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/svg%3E")`,
+  nature: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23c8e6c9' fill-opacity='0.4'%3E%3Cpath d='M30 10c-5 0-8 3-8 8 0 3 2 5 4 7-4 1-7 4-7 8 0 5 5 9 11 9s11-4 11-9c0-4-3-7-7-8 2-2 4-4 4-7 0-5-3-8-8-8z'/%3E%3C/g%3E%3C/svg%3E")`,
+  sunset: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23ffccbc' fill-opacity='0.4'%3E%3Ccircle cx='30' cy='30' r='15'/%3E%3C/g%3E%3C/svg%3E")`,
+  ocean: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23b3e5fc' fill-opacity='0.4'%3E%3Cpath d='M0 30 Q15 20 30 30 T60 30 V60 H0 Z'/%3E%3C/g%3E%3C/svg%3E")`,
+};
+
 export default function Home() {
   const [messages, setMessages] = useState([]);
   const [filteredMessages, setFilteredMessages] = useState([]);
@@ -35,11 +67,60 @@ export default function Home() {
   const [showFilter, setShowFilter] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
+  const [showTheme, setShowTheme] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [activeFeature, setActiveFeature] = useState(null);
   const [starredIds, setStarredIds] = useState([]);
+  const [chatTheme, setChatTheme] = useState('default');
   const fileInputRef = useRef(null);
   const workerRef = useRef(null);
+
+  // Apply theme helper functions
+  const applyTheme = (themeId) => {
+    const theme = THEMES.find(t => t.id === themeId);
+    if (theme) {
+      document.documentElement.style.setProperty('--chat-bg', theme.background);
+      document.documentElement.style.setProperty('--chat-pattern', PATTERNS[theme.pattern] || 'none');
+      document.documentElement.style.setProperty('--chat-pattern-size', 'auto');
+      document.documentElement.style.setProperty('--chat-pattern-position', 'center');
+      document.documentElement.style.setProperty('--chat-pattern-repeat', 'repeat');
+    }
+  };
+
+  const applyCustomTheme = (imageUrl) => {
+    document.documentElement.style.setProperty('--chat-bg', '#e5ddd5');
+    document.documentElement.style.setProperty('--chat-pattern', `url("${imageUrl}")`);
+    document.documentElement.style.setProperty('--chat-pattern-size', 'cover');
+    document.documentElement.style.setProperty('--chat-pattern-position', 'center');
+    document.documentElement.style.setProperty('--chat-pattern-repeat', 'no-repeat');
+  };
+
+  // Load saved theme on mount
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('chatTheme');
+    const savedCustomImage = localStorage.getItem('customChatWallpaper');
+    
+    if (savedTheme === 'custom' && savedCustomImage) {
+      setChatTheme('custom');
+      applyCustomTheme(savedCustomImage);
+    } else if (savedTheme) {
+      setChatTheme(savedTheme);
+      applyTheme(savedTheme);
+    }
+  }, []);
+
+  // Apply theme when chatTheme changes
+  useEffect(() => {
+    if (chatTheme === 'custom') {
+      const savedImage = localStorage.getItem('customChatWallpaper');
+      if (savedImage) {
+        applyCustomTheme(savedImage);
+      }
+    } else {
+      applyTheme(chatTheme);
+    }
+    localStorage.setItem('chatTheme', chatTheme);
+  }, [chatTheme]);
 
   // Initialize Web Worker
   useEffect(() => {
@@ -202,41 +283,26 @@ export default function Home() {
   };
 
   const handleFilter = (filterOptions) => {
-    let filtered = [...messages];
-    
-    if (filterOptions.type === 'sent') {
-      filtered = filtered.filter(msg => msg.isSentByMe);
-    } else if (filterOptions.type === 'received') {
-      filtered = filtered.filter(msg => !msg.isSentByMe && !msg.isSystem);
-    } else if (filterOptions.type === 'system') {
-      filtered = filtered.filter(msg => msg.isSystem);
+    try {
+      let filtered = [...messages];
+      
+      if (filterOptions.type === 'sent') {
+        filtered = filtered.filter(msg => msg && msg.isSentByMe);
+      } else if (filterOptions.type === 'received') {
+        filtered = filtered.filter(msg => msg && !msg.isSentByMe && !msg.isSystem);
+      } else if (filterOptions.type === 'system') {
+        filtered = filtered.filter(msg => msg && msg.isSystem);
+      }
+      
+      if (filterOptions.sender) {
+        filtered = filtered.filter(msg => msg && msg.sender === filterOptions.sender);
+      }
+      
+      setFilteredMessages(filtered);
+    } catch (error) {
+      console.error('Filter error:', error);
+      setFilteredMessages(messages);
     }
-    
-    if (filterOptions.sender) {
-      filtered = filtered.filter(msg => msg.sender === filterOptions.sender);
-    }
-    
-    if (filterOptions.dateRange?.start) {
-      filtered = filtered.filter(msg => {
-        if (!msg.date) return false;
-        const [day, month, year] = msg.date.split('/');
-        const msgDate = new Date(year, month - 1, day);
-        const startDate = new Date(filterOptions.dateRange.start);
-        return msgDate >= startDate;
-      });
-    }
-    
-    if (filterOptions.dateRange?.end) {
-      filtered = filtered.filter(msg => {
-        if (!msg.date) return false;
-        const [day, month, year] = msg.date.split('/');
-        const msgDate = new Date(year, month - 1, day);
-        const endDate = new Date(filterOptions.dateRange.end);
-        return msgDate <= endDate;
-      });
-    }
-    
-    setFilteredMessages(filtered);
   };
 
   const handleExport = (format) => {
@@ -302,6 +368,7 @@ export default function Home() {
       setShowStats(false);
       setShowStarred(false);
       setShowSummary(false);
+      setShowTheme(false);
     }
   };
 
@@ -315,6 +382,7 @@ export default function Home() {
       setShowStats(false);
       setShowStarred(false);
       setShowSummary(false);
+      setShowTheme(false);
     }
   };
 
@@ -328,6 +396,7 @@ export default function Home() {
       setShowFilter(false);
       setShowStarred(false);
       setShowSummary(false);
+      setShowTheme(false);
     }
   };
 
@@ -341,6 +410,7 @@ export default function Home() {
       setShowFilter(false);
       setShowStats(false);
       setShowSummary(false);
+      setShowTheme(false);
     }
   };
 
@@ -354,6 +424,21 @@ export default function Home() {
       setShowFilter(false);
       setShowStats(false);
       setShowStarred(false);
+      setShowTheme(false);
+    }
+  };
+
+  const handleThemeToggle = () => {
+    if (activeFeature === 'theme') {
+      closeAllFeatures();
+    } else {
+      setActiveFeature('theme');
+      setShowTheme(true);
+      setShowSearch(false);
+      setShowFilter(false);
+      setShowStats(false);
+      setShowStarred(false);
+      setShowSummary(false);
     }
   };
 
@@ -364,6 +449,7 @@ export default function Home() {
     setShowStats(false);
     setShowStarred(false);
     setShowSummary(false);
+    setShowTheme(false);
   };
 
   const getUniqueSenders = () => {
@@ -457,7 +543,12 @@ export default function Home() {
               <SearchBar 
                 messages={messages}
                 onSearchResults={(results) => {
-                  setFilteredMessages(results.length > 0 ? results : messages);
+                  if (results && results.length > 0) {
+                    const resultMessages = results.map(r => r.message);
+                    setFilteredMessages(resultMessages);
+                  } else {
+                    setFilteredMessages(messages);
+                  }
                 }}
                 onClose={closeAllFeatures}
               />
@@ -517,6 +608,28 @@ export default function Home() {
             </div>
           )}
 
+          {/* Theme Selector */}
+          {showTheme && activeFeature === 'theme' && (
+            <div className="stats-overlay">
+              <div className="stats-container">
+                <ThemeSelector 
+                  currentTheme={chatTheme}
+                  onSelectTheme={(themeId, customImage) => {
+                    setChatTheme(themeId);
+                    if (themeId === 'custom' && customImage) {
+                      applyCustomTheme(customImage);
+                      localStorage.setItem('customChatWallpaper', customImage);
+                    } else {
+                      applyTheme(themeId);
+                    }
+                    localStorage.setItem('chatTheme', themeId);
+                  }}
+                  onClose={closeAllFeatures}
+                />
+              </div>
+            </div>
+          )}
+
           <ChatHeader 
             fileName={fileName} 
             onBack={handleBack}
@@ -530,6 +643,7 @@ export default function Home() {
             onCloseFeature={closeAllFeatures}
             onStarredMessages={handleStarredToggle}
             onChatSummary={handleSummaryToggle}
+            onTheme={handleThemeToggle}
             starredCount={starredIds.length}
           />
           <ChatContainer 

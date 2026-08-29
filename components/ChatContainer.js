@@ -9,12 +9,22 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hoveredMessageId, setHoveredMessageId] = useState(null);
   const [showStarMenu, setShowStarMenu] = useState(null);
-  const [touchStartX, setTouchStartX] = useState(null);
-  const [touchStartY, setTouchStartY] = useState(null);
+  const [isMobile, setIsMobile] = useState(false);
   const containerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const isInitialLoad = useRef(true);
+  const longPressTimerRef = useRef(null);
   let lastDate = null;
+
+  // Detect mobile device
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   const totalPages = Math.ceil(messages.length / PAGE_SIZE);
 
@@ -64,11 +74,44 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
   }, [messages, visibleRange]);
 
   const handleStarClick = (messageId, event) => {
-    event.stopPropagation();
+    if (event) {
+      event.stopPropagation();
+      event.preventDefault();
+    }
     if (onToggleStar) {
       onToggleStar(messageId);
     }
     setShowStarMenu(null);
+  };
+
+  // Long press handler for mobile
+  const handleLongPress = (messageId) => {
+    setShowStarMenu(messageId);
+  };
+
+  const startLongPress = (messageId) => {
+    longPressTimerRef.current = setTimeout(() => {
+      handleLongPress(messageId);
+    }, 500); // 500ms long press
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleTouchStart = (messageId) => {
+    startLongPress(messageId);
+  };
+
+  const handleTouchEnd = () => {
+    cancelLongPress();
+  };
+
+  const handleTouchMove = () => {
+    cancelLongPress();
   };
 
   const handleMessageContext = (messageId, event) => {
@@ -76,54 +119,10 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
     setShowStarMenu(messageId);
   };
 
-  // Mobile touch handlers
-  const handleTouchStart = (messageId, event) => {
-    setTouchStartX(event.touches[0].clientX);
-    setTouchStartY(event.touches[0].clientY);
-  };
-
-  const handleTouchEnd = (messageId, event) => {
-    if (touchStartX === null || touchStartY === null) return;
-
-    const touchEndX = event.changedTouches[0].clientX;
-    const touchEndY = event.changedTouches[0].clientY;
-    const deltaX = touchEndX - touchStartX;
-    const deltaY = touchEndY - touchStartY;
-
-    // Detect swipe left/right (for future actions)
-    if (Math.abs(deltaX) > 50 && Math.abs(deltaY) < 30) {
-      // Swipe detected
-      if (deltaX < 0) {
-        // Swipe left - could show actions
-        setShowStarMenu(messageId);
-      }
-    }
-
-    // Reset touch positions
-    setTouchStartX(null);
-    setTouchStartY(null);
-  };
-
-  const handleLongPress = (messageId) => {
-    setShowStarMenu(messageId);
-  };
-
-  let longPressTimer;
-
-  const startLongPress = (messageId) => {
-    longPressTimer = setTimeout(() => {
-      handleLongPress(messageId);
-    }, 500);
-  };
-
-  const cancelLongPress = () => {
-    clearTimeout(longPressTimer);
-  };
-
   lastDate = null;
 
   const isMediaMessage = (message) => {
-    if (!message.content) return false;
+    if (!message || !message.content) return false;
     return (
       message.content.includes('omitted') ||
       message.content.includes('IMG-') ||
@@ -157,8 +156,7 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
       onClick={() => setShowStarMenu(null)}
       style={{
         WebkitOverflowScrolling: 'touch',
-        overscrollBehavior: 'contain',
-        touchAction: 'pan-y'
+        overscrollBehaviorY: 'auto'
       }}
     >
       <div className="messages-wrapper">
@@ -171,6 +169,8 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
         )}
         
         {visibleMessages.map((message, index) => {
+          if (!message) return null;
+          
           const showDate = message.date && message.date !== lastDate;
           if (showDate) {
             lastDate = message.date;
@@ -197,40 +197,49 @@ export default function ChatContainer({ messages, starredIds = [], onToggleStar 
                 <div 
                   id={`message-${messageId}`}
                   className={`message-wrapper ${starred ? 'starred-message' : ''}`}
-                  onMouseEnter={() => setHoveredMessageId(messageId)}
-                  onMouseLeave={() => setHoveredMessageId(null)}
+                  onMouseEnter={() => {
+                    if (!isMobile) setHoveredMessageId(messageId);
+                  }}
+                  onMouseLeave={() => {
+                    if (!isMobile) setHoveredMessageId(null);
+                  }}
                   onContextMenu={(e) => handleMessageContext(messageId, e)}
-                  onTouchStart={(e) => {
-                    handleTouchStart(messageId, e);
-                    startLongPress(messageId);
-                  }}
-                  onTouchEnd={(e) => {
-                    handleTouchEnd(messageId, e);
-                    cancelLongPress();
-                  }}
-                  onTouchMove={cancelLongPress}
+                  onTouchStart={() => handleTouchStart(messageId)}
+                  onTouchEnd={handleTouchEnd}
+                  onTouchMove={handleTouchMove}
                 >
                   <div className={`message ${message.isSentByMe ? 'sent' : 'received'}`}>
                     <div className="message-content">
-                      {/* Star indicator */}
+                      {/* Star indicator - always show if starred */}
                       {starred && (
                         <div className="star-indicator">
                           ⭐
                         </div>
                       )}
 
-                      {/* Star button - visible on hover (desktop) or always (mobile) */}
-                      {(hoveredMessageId === messageId || starred) && (
+                      {/* Star button - ONLY show on desktop hover, NOT on mobile */}
+                      {!isMobile && hoveredMessageId === messageId && !starred && (
                         <button 
-                          className={`star-btn ${starred ? 'starred' : ''}`}
+                          className="star-btn"
                           onClick={(e) => handleStarClick(messageId, e)}
-                          title={starred ? 'Remove star' : 'Star message'}
+                          title="Star message"
                         >
-                          {starred ? '⭐' : '☆'}
+                          ☆
                         </button>
                       )}
 
-                      {/* Context menu for star */}
+                      {/* Star button for starred messages on desktop */}
+                      {!isMobile && starred && (
+                        <button 
+                          className="star-btn starred"
+                          onClick={(e) => handleStarClick(messageId, e)}
+                          title="Remove star"
+                        >
+                          ⭐
+                        </button>
+                      )}
+
+                      {/* Context menu - shows on long press (mobile) or right click (desktop) */}
                       {showStarMenu === messageId && (
                         <>
                           <div className="context-menu-backdrop" onClick={() => setShowStarMenu(null)} />

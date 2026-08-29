@@ -12,13 +12,26 @@ export default function ChatHeader({
   activeFeature,
   onCloseFeature,
   onStarredMessages,
-  onChatSummary,
+  
+  onTheme,
   starredCount = 0
 }) {
   const [showMenu, setShowMenu] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const menuRef = useRef(null);
   const contactName = fileName.replace('.txt', '').replace(/whatsapp chat with /i, '');
 
+  // Detect mobile
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  // Close menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -27,8 +40,10 @@ export default function ChatHeader({
     };
 
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
     };
   }, []);
 
@@ -47,8 +62,8 @@ export default function ChatHeader({
       case 'starred':
         onStarredMessages();
         break;
-      case 'summary':
-        onChatSummary();
+      case 'theme':
+        onTheme();
         break;
       case 'darkMode':
         onToggleDarkMode();
@@ -82,8 +97,9 @@ export default function ChatHeader({
         return '📊 Statistics View';
       case 'starred':
         return '⭐ Starred Messages';
-      case 'summary':
-        return '📋 Chat Summary';
+      
+      case 'theme':
+        return '🎨 Chat Theme';
       default:
         return '';
     }
@@ -92,7 +108,7 @@ export default function ChatHeader({
   return (
     <>
       <div className="chat-header">
-        <button className="back-button" onClick={onBack} title="Back">
+        <button className="back-button" onClick={onBack} title="Back" aria-label="Back">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
             <path d="M15 18L9 12L15 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
@@ -105,16 +121,17 @@ export default function ChatHeader({
         <div className="header-info">
           <div className="header-name">{contactName}</div>
           <div className="header-status">
-            {starredCount > 0 ? `${starredCount} starred messages` : 'online'}
+            {starredCount > 0 ? `${starredCount} starred` : 'online'}
           </div>
         </div>
         
         <div className="header-actions">
-          {/* Search Icon */}
+          {/* Search Icon - Always visible */}
           <button 
             className={`header-action-btn ${activeFeature === 'search' ? 'active' : ''}`}
             onClick={onSearch} 
             title="Search (Ctrl+K)"
+            aria-label="Search"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <circle cx="11" cy="11" r="8" stroke="currentColor" strokeWidth="2"/>
@@ -122,17 +139,16 @@ export default function ChatHeader({
             </svg>
           </button>
 
-          {/* Starred Messages Quick Access */}
-          {starredCount > 0 && (
+          {/* Starred Messages Quick Access - Only on desktop or if starred > 0 */}
+          {starredCount > 0 && !isMobile && (
             <button 
               className={`header-action-btn ${activeFeature === 'starred' ? 'active' : ''}`}
               onClick={onStarredMessages} 
               title="Starred Messages"
+              aria-label="Starred Messages"
             >
               <span style={{ fontSize: '18px' }}>⭐</span>
-              {starredCount > 0 && (
-                <span className="star-badge">{starredCount}</span>
-              )}
+              <span className="star-badge">{starredCount}</span>
             </button>
           )}
           
@@ -142,6 +158,7 @@ export default function ChatHeader({
               className={`header-action-btn ${showMenu ? 'active' : ''}`}
               onClick={() => setShowMenu(!showMenu)}
               title="More options"
+              aria-label="More options"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="12" cy="5" r="2"/>
@@ -163,7 +180,7 @@ export default function ChatHeader({
                     <span className="menu-icon">🔍</span>
                     <span className="menu-text">
                       <strong>Search</strong>
-                      <small>Find messages in chat (Ctrl+K)</small>
+                      <small>Find messages (Ctrl+K)</small>
                     </span>
                   </button>
                   
@@ -171,7 +188,7 @@ export default function ChatHeader({
                     <span className="menu-icon">⚡</span>
                     <span className="menu-text">
                       <strong>Filter Messages</strong>
-                      <small>Filter by type, sender, date</small>
+                      <small>Filter by type, sender</small>
                     </span>
                   </button>
                   
@@ -179,23 +196,24 @@ export default function ChatHeader({
                     <span className="menu-icon">⭐</span>
                     <span className="menu-text">
                       <strong>Starred Messages</strong>
-                      <small>{starredCount > 0 ? `${starredCount} starred message(s)` : 'No starred messages'}</small>
+                      <small>{starredCount > 0 ? `${starredCount} starred` : 'No starred messages'}</small>
                     </span>
                   </button>
                   
-                  <button className="menu-item" onClick={() => handleMenuAction('summary')}>
-                    <span className="menu-icon">📋</span>
-                    <span className="menu-text">
-                      <strong>Chat Summary</strong>
-                      <small>View chat overview</small>
-                    </span>
-                  </button>
                   
                   <button className="menu-item" onClick={() => handleMenuAction('stats')}>
                     <span className="menu-icon">📊</span>
                     <span className="menu-text">
                       <strong>Statistics</strong>
                       <small>View detailed analytics</small>
+                    </span>
+                  </button>
+                  
+                  <button className="menu-item" onClick={() => handleMenuAction('theme')}>
+                    <span className="menu-icon">🎨</span>
+                    <span className="menu-text">
+                      <strong>Chat Theme</strong>
+                      <small>Change chat wallpaper</small>
                     </span>
                   </button>
                   
